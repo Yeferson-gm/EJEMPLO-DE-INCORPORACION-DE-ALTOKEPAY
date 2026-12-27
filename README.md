@@ -1,15 +1,17 @@
 # Ejemplo de incorporación de AltokePay
 
+> Requiere un backend con Client API v2 desplegada. Usa `externalId` para operar; `id` solo correlaciona respuestas y webhooks. Cada reintento guarda su nueva referencia antes de enviar la solicitud.
+
 Aplicación de referencia para integrar la **Client API de AltokePay** desde un backend propio con **Bun 1.4 y Hono 4.13**. El proyecto demuestra autenticación OAuth servidor a servidor, creación y recuperación de cobros, Links de Pago, validación de webhooks firmados y persistencia local segura sin exponer credenciales al navegador.
 
 > Este repositorio es una referencia educativa de integración, no una tienda lista para producción. Antes de desplegarlo debes reemplazar la persistencia JSON, terminar TLS, administrar secretos fuera del filesystem de la aplicación y adaptar autenticación, observabilidad y recuperación a tu infraestructura.
 
 ## Qué demuestra
 
-| Experiencia | Usuario | Contrato AltokePay | Confirmación |
-|---|---|---|---|
-| Checkout de ecommerce | Comprador | Seis operaciones puntuales de `/api/v1/client/checkouts` | Webhook firmado; las lecturas HTTP solo recuperan estado |
-| Panel de Links de Pago | Comercio | Cinco operaciones puntuales de `/api/v1/client/payment-links` | Webhook `payment-link.paid` y lecturas puntuales del estado autoritativo |
+| Experiencia            | Usuario   | Contrato AltokePay                                           | Confirmación                                                             |
+| ---------------------- | --------- | ------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Checkout de ecommerce  | Comprador | Cuatro operaciones puntuales de `/api/v2/client/checkouts`   | Webhook firmado; las lecturas HTTP solo recuperan estado                 |
+| Panel de Links de Pago | Comercio  | Tres operaciones puntuales de `/api/v2/client/payment-links` | Webhook `payment-link.paid` y lecturas puntuales del estado autoritativo |
 
 Los dos flujos son deliberadamente independientes:
 
@@ -43,16 +45,16 @@ La aplicación queda disponible, por defecto, en `http://localhost:3001`.
 
 `.env.example` contiene exclusivamente nombres y valores de muestra y sí se versiona. `.env` contiene credenciales reales, está ignorado por Git y **nunca debe publicarse**.
 
-| Variable | Propósito |
-|---|---|
-| `ALTOKEPAY_BASE_URL` | Origen HTTPS del backend AltokePay; puede ser local durante desarrollo. |
-| `ALTOKEPAY_API_KEY` | Credencial bootstrap server-side para obtener tokens OAuth. |
-| `ALTOKEPAY_WEBHOOK_SECRET` | Secreto usado para verificar HMAC-SHA-256 de webhooks. |
-| `ALTOKEPAY_ENVIRONMENT` | Entorno esperado: `sandbox` o `production`. |
-| `EXAMPLE_PORT` | Puerto HTTP local del ejemplo. |
-| `EXAMPLE_PUBLIC_URL` | Origen público usado para configurar el webhook. |
-| `EXAMPLE_MERCHANT_USERNAME` | Usuario HTTP Basic del panel comercial. |
-| `EXAMPLE_MERCHANT_PASSWORD` | Contraseña aleatoria y exclusiva del panel comercial. |
+| Variable                    | Propósito                                                               |
+| --------------------------- | ----------------------------------------------------------------------- |
+| `ALTOKEPAY_BASE_URL`        | Origen HTTPS del backend AltokePay; puede ser local durante desarrollo. |
+| `ALTOKEPAY_API_KEY`         | Credencial bootstrap server-side para obtener tokens OAuth.             |
+| `ALTOKEPAY_WEBHOOK_SECRET`  | Secreto usado para verificar HMAC-SHA-256 de webhooks.                  |
+| `ALTOKEPAY_ENVIRONMENT`     | Entorno esperado: `sandbox` o `production`.                             |
+| `EXAMPLE_PORT`              | Puerto HTTP local del ejemplo.                                          |
+| `EXAMPLE_PUBLIC_URL`        | Origen público usado para configurar el webhook.                        |
+| `EXAMPLE_MERCHANT_USERNAME` | Usuario HTTP Basic del panel comercial.                                 |
+| `EXAMPLE_MERCHANT_PASSWORD` | Contraseña aleatoria y exclusiva del panel comercial.                   |
 
 La API key debe incluir exactamente las capacidades utilizadas por esta referencia:
 
@@ -64,7 +66,7 @@ payment-links:read
 payment-links:write
 ```
 
-`ALTOKEPAY_ENVIRONMENT` debe coincidir con `/api/v1/client/auth/me` y con el entorno firmado en cada webhook. Durante el arranque, el servidor intercambia o renueva la sesión OAuth y valida identidad, entorno y scopes. Una configuración incompleta o contradictoria impide iniciar para evitar operar silenciosamente contra el tenant equivocado.
+`ALTOKEPAY_ENVIRONMENT` debe coincidir con `/api/v2/client/auth/me` y con el entorno firmado en cada webhook. Durante el arranque, el servidor intercambia o renueva la sesión OAuth y valida identidad, entorno y scopes. Una configuración incompleta o contradictoria impide iniciar para evitar operar silenciosamente contra el tenant equivocado.
 
 `EXAMPLE_MERCHANT_USERNAME` admite entre 3 y 64 caracteres sin espacios, controles ni `:`. `EXAMPLE_MERCHANT_PASSWORD` exige entre 16 y 256 caracteres sin controles; usa un valor generado aleatoriamente y no lo reutilices.
 
@@ -99,7 +101,7 @@ Todas las credenciales y llamadas Client API terminan en el servidor del ejemplo
 - `index.ts` carga el composition root.
 - `src/services/server.ts` compone `Bun.serve`, Hono y `@socket.io/bun-engine`.
 - `src/app.ts` aplica headers defensivos, autenticación merchant antes de routes/static, límites, rutas y assets.
-- `src/services/altokePayClient.ts` es la única puerta OAuth hacia `/api/v1/client/*` y conserva sólo códigos upstream incluidos en una allowlist local segura.
+- `src/services/altokePayClient.ts` es la única puerta OAuth hacia `/api/v2/client/*` y conserva sólo códigos upstream incluidos en una allowlist local segura.
 - `src/routes/checkoutRoutes.ts` expone únicamente catálogo, sesión de pagador y operaciones locales de Checkout.
 - `src/routes/paymentLinkRoutes.ts` expone únicamente el inventario y las mutaciones locales de Payment Links.
 - `src/services/orderService.ts` mantiene las órdenes Checkout y procesa snapshots webhook.
@@ -131,35 +133,31 @@ El cliente usa:
 
 - `POST /oauth/token` con `grantType: apiKey`;
 - `POST /oauth/token` con `grantType: refreshToken`;
-- `GET /api/v1/client/auth/me` para scopes y entorno;
-- `POST /api/v1/client/auth/logout` en `logoutAltokePayClient`, implementado para demostrar revocación sin exponerlo al browser.
+- `GET /api/v2/client/auth/me` para scopes y entorno;
+- `POST /api/v2/client/auth/logout` en `logoutAltokePayClient`, implementado para demostrar revocación sin exponerlo al browser.
 
 Las llamadas tienen timeout de 10 segundos. El refresh es single-flight, `Authorization` no puede ser sobrescrito por callers y los errores enviados a rutas locales no incluyen mensajes, detalles ni payloads upstream. Los códigos comerciales `BILLING_PAYMENT_REQUIRED`, `IDENTITY_SERVICE_UNAVAILABLE`, `IDEMPOTENCY_CONFLICT`, `CONFLICT`, `UNPROCESSABLE_ENTITY`, `NOT_FOUND` y `TOO_MANY_REQUESTS` se traducen mediante una allowlist con status y copy locales; cualquier otro código se colapsa a `ALTOKEPAY_UNAVAILABLE`. Tokens OAuth se guardan en `data/tokens.json` con modo `0600`.
 
 ## Operaciones Client API demostradas
 
-### Checkout: exactamente seis operaciones puntuales
+### Checkout: exactamente cuatro operaciones puntuales
 
-1. `POST /api/v1/client/checkouts`
-2. `GET /api/v1/client/checkouts/external/:externalId`
-3. `GET /api/v1/client/checkouts/:id`
-4. `GET /api/v1/client/checkouts/:id/status`
-5. `POST /api/v1/client/checkouts/:id/cancel`
-6. `POST /api/v1/client/checkouts/:id/retry`
+1. `POST /api/v2/client/checkouts`
+2. `GET /api/v2/client/checkouts/:externalId`
+3. `POST /api/v2/client/checkouts/:externalId/cancel`
+4. `POST /api/v2/client/checkouts/:externalId/retry`
 
-La pantalla de Checkout usa las tres lecturas en paralelo durante una recuperación autorizada por capability: al cargar una orden, al solicitar “Revisar estado” o tras una señal realtime. No existe polling repetido. Create, las tres lecturas, cancel, retry y el catálogo de métodos validan sus DTOs upstream con schemas Valibot antes de consumirlos. Estas lecturas actualizan instrucciones y estado operativo; `expired` y `canceled` se reflejan como terminales desde el snapshot autoritativo, pero una orden solo pasa a pagada y libera la compra cuando se procesa el webhook firmado.
+La pantalla de Checkout usa una lectura por `externalId` durante una recuperación autorizada por capability: al cargar una orden, al solicitar “Revisar estado” o tras una señal realtime. No existe polling repetido. Create, la lectura, cancel, retry y el catálogo de métodos validan sus DTOs upstream con schemas Valibot antes de consumirlos. Estas lecturas actualizan instrucciones y estado operativo; `expired` y `canceled` se reflejan como terminales desde el snapshot autoritativo, pero una orden solo pasa a pagada y libera la compra cuando se procesa el webhook firmado.
 
-### Payment Links: exactamente cinco operaciones puntuales
+### Payment Links: exactamente tres operaciones puntuales
 
 Este flujo permanece separado de `checkout.html`: se elige desde la portada y abre un panel operativo para el comercio. La creación acepta monto, mensaje, vigencia y la unión exclusiva de identidad definida por el backend: DNI consultado por AltokePay o nombre directo. Antes del `POST` remoto persiste un intent con `intentId`, `externalId`, fingerprint y payload de recuperación; un reintento consulta primero por ese `externalId` y sólo repite el `POST` con la misma `Idempotency-Key` cuando AltokePay confirma `NOT_FOUND`. Al completarse se elimina del intent el payload de identidad. La `publicUrl` alojada por AltokePay se conserva en el archivo privado, se excluye del listado general y se devuelve verbatim sólo en creación o mediante la acción explícita “Recuperar URL”.
 
-1. `POST /api/v1/client/payment-links`
-2. `GET /api/v1/client/payment-links/external/:externalId`
-3. `GET /api/v1/client/payment-links/:id`
-4. `GET /api/v1/client/payment-links/:id/status`
-5. `POST /api/v1/client/payment-links/:id/cancel`
+1. `POST /api/v2/client/payment-links`
+2. `GET /api/v2/client/payment-links/:externalId`
+3. `POST /api/v2/client/payment-links/:externalId/cancel`
 
-No hay endpoint de listado/historial en la Client API, proxies genéricos ni proxy de la API pública/capability de Payment Links. `GET /api/payment-links` lee exclusivamente `data/paymentLinks.json`, proyecta el inventario propio del ecommerce sin `publicUrl` y nunca lista capabilities. Cada acción “Revisar estado” invoca explícitamente las tres lecturas puntuales; “Recuperar URL” usa una ruta local puntual; no existe polling. El HTML merchant y todas estas rutas locales requieren las mismas credenciales HTTP Basic.
+No hay endpoint de listado/historial en la Client API, proxies genéricos ni proxy de la API pública/capability de Payment Links. `GET /api/payment-links` lee exclusivamente `data/paymentLinks.json`, proyecta el inventario propio del ecommerce sin `publicUrl` y nunca lista capabilities. Cada acción “Revisar estado” invoca explícitamente una lectura puntual; “Recuperar URL” usa una ruta local puntual; no existe polling. El HTML merchant y todas estas rutas locales requieren las mismas credenciales HTTP Basic.
 
 ## Autorización local de órdenes
 
@@ -225,7 +223,7 @@ La lectura usa fallback solo para `ENOENT`; JSON corrupto y errores I/O se propa
 - `POST /api/orders/start-checkout`
 - `GET /api/payment-links` — inventario local del ecommerce; requiere HTTP Basic
 - `POST /api/payment-links` — creación con identidad `dni` o `name`; requiere HTTP Basic
-- `POST /api/payment-links/:paymentLinkId/refresh` — actualización explícita mediante tres lecturas puntuales; requiere HTTP Basic
+- `POST /api/payment-links/:paymentLinkId/refresh` — actualización explícita mediante una lectura puntual; requiere HTTP Basic
 - `POST /api/payment-links/:paymentLinkId/cancel` — cancelación explícita; requiere HTTP Basic
 - `POST /api/payment-links/:paymentLinkId/recover-public-url` — recuperación local explícita de la capability pública; requiere HTTP Basic
 - `GET /api/orders/:orderId` con `X-Order-Token`
@@ -237,14 +235,14 @@ Identidad, órdenes y mutaciones llevan `Cache-Control: no-store`. La app añade
 
 ## Comandos
 
-| Comando | Descripción |
-|---|---|
-| `bun run dev` | Inicia el servidor con recarga durante desarrollo. |
-| `bun run start` | Inicia el servidor sin watcher. |
-| `bun run int:check` | Ejecuta TypeScript strict, `checkJs` del browser y Biome. |
-| `bun run test` | Ejecuta la suite completa de contratos, seguridad y persistencia. |
-| `bun run security:audit` | Falla ante vulnerabilidades de producción de severidad alta. |
-| `bun run format:fix` | Aplica el formato canónico de Biome. |
+| Comando                  | Descripción                                                                |
+| ------------------------ | -------------------------------------------------------------------------- |
+| `bun run dev`            | Inicia el servidor con recarga durante desarrollo.                         |
+| `bun run start`          | Inicia el servidor sin watcher.                                            |
+| `bun run int:check`      | Ejecuta TypeScript strict, `checkJs` del browser y `bun lint` y `bun fmt`. |
+| `bun run test`           | Ejecuta la suite completa de contratos, seguridad y persistencia.          |
+| `bun run security:audit` | Falla ante vulnerabilidades de producción de severidad alta.               |
+| `bun run format:fix`     | Aplica el formato de `bun fmt`.                                            |
 
 La suite usa configuración ficticia explícita y debe pasar en un clon limpio sin crear `.env`. Antes de enviar cambios ejecuta:
 

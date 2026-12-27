@@ -26,8 +26,9 @@ export const exampleRepository = {
     ) => Promise<readonly [PaymentLinkIntent[], Result]> | readonly [PaymentLinkIntent[], Result],
   ) => mutateJsonFile(paths.paymentLinkIntentsFilePath, [] as PaymentLinkIntent[], mutation),
   readOrders: (): Promise<Order[]> => readJsonFile<Order[]>(paths.ordersFilePath, []),
-  mutateOrders: <Result>(mutation: (orders: Order[]) => Promise<readonly [Order[], Result]> | readonly [Order[], Result]) =>
-    mutateJsonFile(paths.ordersFilePath, [] as Order[], mutation),
+  mutateOrders: <Result>(
+    mutation: (orders: Order[]) => Promise<readonly [Order[], Result]> | readonly [Order[], Result],
+  ) => mutateJsonFile(paths.ordersFilePath, [] as Order[], mutation),
   readTokens: (): Promise<OAuthTokens> => readJsonFile<OAuthTokens>(paths.tokensFilePath, {}),
   writeTokens: (tokens: OAuthTokens): Promise<void> => writeJsonFile(paths.tokensFilePath, tokens),
   mutateTokens: <Result>(

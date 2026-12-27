@@ -115,8 +115,8 @@ describe('merchant Payment Link HTTP Basic authentication', () => {
 
 describe('OAuth client security', () => {
   test('does not allow callers to override Authorization', async () => {
-    expect(
-      requestAltokePay('/api/v1/client/checkouts/id', { headers: { Authorization: 'Bearer attacker' } }),
+    await expect(
+      requestAltokePay('/api/v2/client/checkouts/id', { headers: { Authorization: 'Bearer attacker' } }),
     ).rejects.toMatchObject({ code: 'UNSAFE_AUTHORIZATION_OVERRIDE' });
   });
 
@@ -135,7 +135,7 @@ describe('OAuth client security', () => {
       );
     }) as unknown as typeof fetch;
     await validateAltokePayClient();
-    expect(calls.map(value => new URL(value).pathname)).toEqual(['/api/v1/client/auth/me']);
+    expect(calls.map(value => new URL(value).pathname)).toEqual(['/api/v2/client/auth/me']);
   });
 
   test('recovers a revoked but unexpired access token during startup validation', async () => {
@@ -163,7 +163,7 @@ describe('OAuth client security', () => {
           ),
         );
       }
-      if (pathname === '/api/v1/client/auth/me' && authorization === 'Bearer revoked-access') {
+      if (pathname === '/api/v2/client/auth/me' && authorization === 'Bearer revoked-access') {
         return Promise.resolve(new Response('{}', { status: 401 }));
       }
       return Promise.resolve(
@@ -205,7 +205,7 @@ describe('OAuth client security', () => {
           }),
         );
       }
-      if (pathname === '/api/v1/client/auth/me') {
+      if (pathname === '/api/v2/client/auth/me') {
         return new Response(
           JSON.stringify({
             success: true,
@@ -216,8 +216,8 @@ describe('OAuth client security', () => {
       return new Response(JSON.stringify({ success: true, data: { id: 'checkout-1' } }));
     }) as unknown as typeof fetch;
     await Promise.all([
-      requestAltokePay('/api/v1/client/checkouts/checkout-1'),
-      requestAltokePay('/api/v1/client/checkouts/checkout-1/status'),
+      requestAltokePay('/api/v2/client/checkouts/checkout-1'),
+      requestAltokePay('/api/v2/client/checkouts/checkout-2'),
     ]);
     expect(refreshCalls).toBe(1);
   });
@@ -244,7 +244,7 @@ describe('OAuth client security', () => {
       Promise.resolve(
         new Response(JSON.stringify({ success: false, error: 'secret upstream detail' }), { status: 500 }),
       )) as unknown as typeof fetch;
-    await expect(requestAltokePay('/api/v1/client/checkouts/id')).rejects.toMatchObject({
+    await expect(requestAltokePay('/api/v2/client/checkouts/id')).rejects.toMatchObject({
       code: 'ALTOKEPAY_UNAVAILABLE',
       message: 'AltokePay no está disponible temporalmente. Inténtalo nuevamente.',
     });
@@ -264,7 +264,7 @@ describe('OAuth client security', () => {
         ),
       )) as unknown as typeof fetch;
 
-    await expect(requestAltokePay('/api/v1/client/checkouts')).rejects.toMatchObject({
+    await expect(requestAltokePay('/api/v2/client/checkouts')).rejects.toMatchObject({
       status: 402,
       code: 'BILLING_PAYMENT_REQUIRED',
       message: 'AltokePay requiere regularizar la cuenta comercial antes de crear nuevos cobros.',
@@ -279,7 +279,7 @@ describe('OAuth client security', () => {
         }),
       )) as unknown as typeof fetch;
 
-    await expect(requestAltokePay('/api/v1/client/checkouts')).rejects.toMatchObject({
+    await expect(requestAltokePay('/api/v2/client/checkouts')).rejects.toMatchObject({
       status: 502,
       code: 'ALTOKEPAY_UNAVAILABLE',
       message: 'AltokePay no está disponible temporalmente. Inténtalo nuevamente.',
@@ -299,7 +299,7 @@ describe('OAuth client security', () => {
         ),
       )) as unknown as typeof fetch;
 
-    await expect(requestAltokePay('/api/v1/client/checkouts')).rejects.toMatchObject({
+    await expect(requestAltokePay('/api/v2/client/checkouts')).rejects.toMatchObject({
       status: 503,
       code: 'IDENTITY_SERVICE_UNAVAILABLE',
       message: 'No pudimos validar el DNI en este momento. Inténtalo nuevamente en unos minutos.',

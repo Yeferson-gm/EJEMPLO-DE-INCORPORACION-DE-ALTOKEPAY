@@ -108,7 +108,7 @@ const assertIdentity = (input: unknown): void => {
 };
 
 const validateIdentity = async (accessToken: string): Promise<void> => {
-  const response = await performAuthorizedRequest('/api/v1/client/auth/me', {}, accessToken);
+  const response = await performAuthorizedRequest('/api/v2/client/auth/me', {}, accessToken);
   if (!response.ok) throw integrationError();
   const parsed = v.safeParse(apiResponseSchema(identitySchema), await readJson(response));
   if (!parsed.success) throw integrationError();
@@ -192,14 +192,14 @@ export const requestAltokePay = async <T>(pathname: string, init: RequestInit = 
 };
 
 export const validateAltokePayClient = async (): Promise<void> =>
-  assertIdentity(await requestAltokePay<unknown>('/api/v1/client/auth/me'));
+  assertIdentity(await requestAltokePay<unknown>('/api/v2/client/auth/me'));
 
 export const logoutAltokePayClient = async (): Promise<void> => {
   const tokens = await exampleRepository.readTokens();
   try {
     if (tokens.accessToken) {
       const response = await performAuthorizedRequest(
-        '/api/v1/client/auth/logout',
+        '/api/v2/client/auth/logout',
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

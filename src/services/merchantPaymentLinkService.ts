@@ -8,13 +8,7 @@ import type {
 } from '#domain/paymentLink';
 import { HttpError } from '#lib/httpError';
 import { buildExternalId, fingerprintJson } from '#lib/id';
-import {
-  cancelPaymentLink,
-  createPaymentLink,
-  findPaymentLinkByExternalId,
-  findPaymentLinkById,
-  findPaymentLinkStatusById,
-} from '#services/paymentLinkService';
+import { cancelPaymentLink, createPaymentLink, findPaymentLinkByExternalId } from '#services/paymentLinkService';
 
 const requiredText = v.pipe(v.string(), v.trim(), v.minLength(1));
 const paymentLinkStatusSchema = v.picklist(['awaiting_payment', 'paid', 'expired', 'canceled']);
@@ -27,12 +21,6 @@ const paymentLinkViewSchema = v.object({
   status: paymentLinkStatusSchema,
   expiresAt: requiredText,
   createdAt: requiredText,
-  updatedAt: requiredText,
-});
-const paymentLinkStatusViewSchema = v.object({
-  id: requiredText,
-  status: paymentLinkStatusSchema,
-  expiresAt: requiredText,
   updatedAt: requiredText,
 });
 
@@ -285,31 +273,17 @@ export const createLocalPaymentLink = (input: CreateLocalPaymentLinkInput): Prom
 
 export const refreshLocalPaymentLink = async (id: string): Promise<PaymentLinkListItem> => {
   const local = await requireLocalPaymentLink(id);
-  const [externalRaw, detailRaw, statusRaw] = await Promise.all([
-    findPaymentLinkByExternalId<unknown>(local.externalId),
-    findPaymentLinkById<unknown>(local.id),
-    findPaymentLinkStatusById<unknown>(local.id),
-  ]);
-  const byExternalId = parseUpstream(paymentLinkViewSchema, externalRaw);
-  const byId = parseUpstream(paymentLinkViewSchema, detailRaw);
-  const status = parseUpstream(paymentLinkStatusViewSchema, statusRaw);
-  if (byExternalId.id !== local.id || byId.id !== local.id || status.id !== local.id) {
+  const link = parseUpstream(paymentLinkViewSchema, await findPaymentLinkByExternalId<unknown>(local.externalId));
+  if (link.id !== local.id) {
     throw new HttpError(502, 'ALTOKEPAY_PAYMENT_LINK_MISMATCH', 'AltokePay devolvió un Link de pago inconsistente.');
   }
-  return toListItem(
-    await replacePaymentLink({
-      ...toRecord(local.externalId, byId),
-      status: status.status,
-      expiresAt: status.expiresAt,
-      updatedAt: status.updatedAt,
-    }),
-  );
+  return toListItem(await replacePaymentLink(toRecord(local.externalId, link)));
 };
 
 export const cancelLocalPaymentLink = async (id: string): Promise<PaymentLinkListItem> => {
   const local = await requireLocalPaymentLink(id);
   if (local.status !== 'awaiting_payment') return toListItem(local);
-  const canceled = parseUpstream(paymentLinkViewSchema, await cancelPaymentLink<unknown>(local.id));
+  const canceled = parseUpstream(paymentLinkViewSchema, await cancelPaymentLink<unknown>(local.externalId));
   if (canceled.id !== local.id) {
     throw new HttpError(502, 'ALTOKEPAY_PAYMENT_LINK_MISMATCH', 'AltokePay devolvió un Link de pago inconsistente.');
   }

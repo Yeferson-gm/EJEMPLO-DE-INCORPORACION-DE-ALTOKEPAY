@@ -11,9 +11,7 @@ import {
   cancelCheckout,
   createCheckout,
   findCheckoutByExternalId,
-  findCheckoutById,
   findCheckoutMethods,
-  findCheckoutStatusById,
   retryCheckout,
 } from '#services/checkoutService';
 import { applyPaymentLinkWebhook } from '#services/merchantPaymentLinkService';
@@ -148,7 +146,7 @@ const normalizeCheckoutMethod = (method: CheckoutMethod): CheckoutMethod => ({
 
 const publicOrder = (order: Order | null): Omit<Order, 'orderTokenHash'> | null => {
   if (!order) return null;
-  const { orderTokenHash: _orderTokenHash, ...safeOrder } = order;
+  const { orderTokenHash: _orderTokenHash, retryReference: _retryReference, ...safeOrder } = order;
   return safeOrder;
 };
 
@@ -190,30 +188,23 @@ export const refreshAuthorizedCheckoutOrder = async (
     throw new HttpError(409, 'CHECKOUT_NOT_AVAILABLE', 'Order has no standard checkout session');
   }
 
-  const [byExternalId, byId, status] = await Promise.all([
-    findCheckoutByExternalId(order.externalId),
-    findCheckoutById(order.checkoutId),
-    findCheckoutStatusById(order.checkoutId),
-  ]);
-  const matchesOrder = [byExternalId, byId, status].every(
-    checkout => checkout.id === order.checkoutId && checkout.externalId === order.externalId,
-  );
-  if (!matchesOrder) {
+  const checkout = await findCheckoutByExternalId(order.externalId);
+  if (checkout.id !== order.checkoutId || checkout.externalId !== order.externalId) {
     throw new HttpError(502, 'ALTOKEPAY_CHECKOUT_MISMATCH', 'AltokePay returned an inconsistent checkout');
   }
 
   const recoveredPaymentStatus =
-    status.status === 'expired' || status.status === 'canceled' ? status.status : order.paymentStatus;
+    checkout.status === 'expired' || checkout.status === 'canceled' ? checkout.status : order.paymentStatus;
   const updated = await updateOrder(order.id, {
-    providerCode: byId.providerCode,
-    acceptedWalletId: byId.acceptedWalletId ?? byId.acceptedWallet?.id ?? order.acceptedWalletId ?? null,
-    acceptedWallet: normalizeWallet(byId.acceptedWallet ?? order.acceptedWallet),
-    paymentExpectation: byId.paymentExpectation ?? order.paymentExpectation ?? null,
-    matchingMode: byId.matchingMode,
+    providerCode: checkout.providerCode,
+    acceptedWalletId: checkout.acceptedWalletId ?? checkout.acceptedWallet?.id ?? order.acceptedWalletId ?? null,
+    acceptedWallet: normalizeWallet(checkout.acceptedWallet ?? order.acceptedWallet),
+    paymentExpectation: checkout.paymentExpectation ?? order.paymentExpectation ?? null,
+    matchingMode: checkout.matchingMode,
     paymentStatus: recoveredPaymentStatus,
-    checkoutStatus: status.status,
-    checkoutExpiresAt: byId.expiresAt ?? order.checkoutExpiresAt ?? null,
-    checkoutAsset: byId.checkoutAsset ?? order.checkoutAsset ?? null,
+    checkoutStatus: checkout.status,
+    checkoutExpiresAt: checkout.expiresAt ?? order.checkoutExpiresAt ?? null,
+    checkoutAsset: checkout.checkoutAsset ?? order.checkoutAsset ?? null,
   });
   if (!updated) throw new HttpError(404, 'ORDER_NOT_FOUND', 'Order not found');
   const safeOrder = publicOrder(updated);
@@ -287,7 +278,6 @@ export const startCheckoutOrder = async (input: StartCheckoutInput, payer: DemoP
       currency: product.currency,
       matchingMode: 'expected_sender',
       payerDni: payer.dni,
-      metadata: { productId: product.id, productName: product.name, integration: 'example-ecommerce' },
     });
   } catch (error) {
     await removeOrder(externalId);
@@ -315,18 +305,19 @@ export const retryCheckoutOrder = async (orderId: string, token: string) => {
   if (!order.checkoutId) {
     return { status: 409, body: { error: 'Order has no standard checkout session' } } as const;
   }
-  const externalId = buildExternalId();
-  const capability = createOrderCapability();
-  const retried = await retryCheckout(order.checkoutId, {
-    externalId,
-    metadata: {
-      productId: order.product.id,
-      productName: order.product.name,
-      integration: 'example-ecommerce',
-      retryOfOrderId: order.id,
-    },
+  const externalId = await exampleRepository.mutateOrders(orders => {
+    const current = orders.find(item => item.id === order.id);
+    if (!current) throw new HttpError(404, 'ORDER_NOT_FOUND', 'Order not found');
+    const reference = current.retryReference ?? buildExternalId();
+    return [
+      orders.map(item => (item.id === order.id ? { ...item, retryReference: reference } : item)),
+      reference,
+    ] as const;
   });
-  const checkout = retried.checkout;
+  const capability = createOrderCapability();
+  const { checkout } = await retryCheckout(order.externalId, { externalId });
+  if (checkout.externalId !== externalId)
+    throw new HttpError(502, 'ALTOKEPAY_CHECKOUT_MISMATCH', 'Unexpected retry reference');
   const createdAt = new Date().toISOString();
   const nextOrder: Order = {
     id: checkout.externalId,
@@ -351,7 +342,11 @@ export const retryCheckoutOrder = async (orderId: string, token: string) => {
     createdAt,
     updatedAt: createdAt,
   };
-  await addOrder(nextOrder);
+  await exampleRepository.mutateOrders(orders => {
+    if (orders.some(item => item.id === externalId))
+      throw new HttpError(409, 'RETRY_ALREADY_CREATED', 'Retry already created');
+    return [[nextOrder, ...orders], undefined] as const;
+  });
   return {
     status: 201,
     body: { order: publicOrder(nextOrder), orderToken: capability.token, previousOrderId: order.id },
@@ -366,7 +361,7 @@ export const cancelCheckoutOrder = async (orderId: string, token: string) => {
   if (order.paymentStatus !== 'awaiting_payment') {
     return { status: 200, body: { order: publicOrder(order), checkout: null, changed: false } } as const;
   }
-  const result = await cancelCheckout(order.checkoutId);
+  const result = await cancelCheckout(order.externalId);
   const checkout = result.checkout;
   const updated = await updateOrder(order.id, {
     paymentStatus: 'canceled',
