@@ -13,13 +13,7 @@ import {
   refreshLocalPaymentLink,
 } from '#services/merchantPaymentLinkService';
 import { processCheckoutWebhook } from '#services/orderService';
-import {
-  cancelPaymentLink,
-  createPaymentLink,
-  findPaymentLinkByExternalId,
-  findPaymentLinkById,
-  findPaymentLinkStatusById,
-} from '#services/paymentLinkService';
+import { cancelPaymentLink, createPaymentLink, findPaymentLinkByExternalId } from '#services/paymentLinkService';
 import { configureTestEnvironment } from './testConfig';
 
 type CapturedRequest = { readonly url: string; readonly init: RequestInit };
@@ -387,20 +381,16 @@ describe('Payment Link Client API coverage', () => {
     },
   );
 
-  test('implements exactly the five current point operations', async () => {
+  test('implements exactly the three current point operations', async () => {
     responder = request =>
       success(paymentLinkView({ externalId: request.init.body ? bodyOf(request).externalId : undefined }));
     await createPaymentLink({ externalId: 'link-order', amount: 2 });
     await findPaymentLinkByExternalId('link-order');
-    await findPaymentLinkById('link-1');
-    await findPaymentLinkStatusById('link-1');
-    await cancelPaymentLink('link-1');
+    await cancelPaymentLink('link-order');
     expect(requests.map(request => `${request.init.method ?? 'GET'} ${new URL(request.url).pathname}`)).toEqual([
-      'POST /api/v1/client/payment-links',
-      'GET /api/v1/client/payment-links/external/link-order',
-      'GET /api/v1/client/payment-links/link-1',
-      'GET /api/v1/client/payment-links/link-1/status',
-      'POST /api/v1/client/payment-links/link-1/cancel',
+      'POST /api/v2/client/payment-links',
+      'GET /api/v2/client/payment-links/link-order',
+      'POST /api/v2/client/payment-links/link-order/cancel',
     ]);
     expect(new Headers(requests[0]?.init.headers).get('idempotency-key')).toBe('link-order');
   });
@@ -448,7 +438,7 @@ describe('Payment Link Client API coverage', () => {
     expect(await listLocalPaymentLinks()).not.toContainEqual(expect.objectContaining({ publicUrl }));
   });
 
-  test('refreshes a local record with the three point reads and validates returned identity', async () => {
+  test('refreshes a local record with one detail read and validates returned identity', async () => {
     responder = () => success(paymentLinkView(), 201);
     const created = await createLocalPaymentLink({
       intentId: '11111111-1111-4111-8111-111111111123',
@@ -459,30 +449,16 @@ describe('Payment Link Client API coverage', () => {
       payerName: 'Cliente de Prueba',
     });
     requests = [];
-    responder = request =>
-      new URL(request.url).pathname.endsWith('/status')
-        ? success({ id: 'link-1', status: 'paid', expiresAt, updatedAt: '2026-09-09T12:05:00.000Z' })
-        : success(paymentLinkView({ status: 'paid', updatedAt: '2026-09-09T12:05:00.000Z' }));
+    responder = () => success(paymentLinkView({ status: 'paid', updatedAt: '2026-09-09T12:05:00.000Z' }));
 
     const refreshed = await refreshLocalPaymentLink(created.paymentLink.id);
     expect(refreshed.status).toBe('paid');
     expect(requests.map(request => new URL(request.url).pathname).sort()).toEqual(
-      [
-        `/api/v1/client/payment-links/external/${created.paymentLink.externalId}`,
-        '/api/v1/client/payment-links/link-1',
-        '/api/v1/client/payment-links/link-1/status',
-      ].sort(),
+      [`/api/v2/client/payment-links/${created.paymentLink.externalId}`].sort(),
     );
 
-    responder = request =>
-      new URL(request.url).pathname.includes('/external/')
-        ? success(paymentLinkView({ id: 'different-link' }))
-        : success(
-            new URL(request.url).pathname.endsWith('/status')
-              ? { id: 'link-1', status: 'paid', expiresAt, updatedAt: createdAt }
-              : paymentLinkView(),
-          );
-    expect(refreshLocalPaymentLink(created.paymentLink.id)).rejects.toMatchObject({
+    responder = () => success(paymentLinkView({ id: 'different-link' }));
+    await expect(refreshLocalPaymentLink(created.paymentLink.id)).rejects.toMatchObject({
       code: 'ALTOKEPAY_PAYMENT_LINK_MISMATCH',
     });
   });
@@ -503,7 +479,7 @@ describe('Payment Link Client API coverage', () => {
     const canceled = await cancelLocalPaymentLink(created.paymentLink.id);
     expect(canceled.status).toBe('canceled');
     expect(requests.map(request => `${request.init.method} ${new URL(request.url).pathname}`)).toEqual([
-      'POST /api/v1/client/payment-links/link-1/cancel',
+      `POST /api/v2/client/payment-links/${created.paymentLink.externalId}/cancel`,
     ]);
     expect((await exampleRepository.readPaymentLinks())[0]?.status).toBe('canceled');
   });
@@ -521,11 +497,11 @@ describe('Payment Link Client API coverage', () => {
     let createdRemotely = false;
     responder = request => {
       const pathname = new URL(request.url).pathname;
-      if (pathname === '/api/v1/client/payment-links') {
+      if (pathname === '/api/v2/client/payment-links') {
         createdRemotely = true;
         return new Response(JSON.stringify({ success: false }), { status: 502 });
       }
-      if (pathname.includes('/external/') && createdRemotely) return success(paymentLinkView());
+      if (pathname.startsWith('/api/v2/client/payment-links/') && createdRemotely) return success(paymentLinkView());
       return new Response(JSON.stringify({ success: false, code: 'NOT_FOUND' }), { status: 404 });
     };
 
@@ -541,7 +517,7 @@ describe('Payment Link Client API coverage', () => {
     expect(recovered.publicUrl).toBe(publicUrl);
     expect(recovered.paymentLink.externalId).toBe(externalId);
     expect(requests.map(request => `${request.init.method ?? 'GET'} ${new URL(request.url).pathname}`)).toEqual([
-      `GET /api/v1/client/payment-links/external/${externalId}`,
+      `GET /api/v2/client/payment-links/${externalId}`,
     ]);
     expect((await exampleRepository.readPaymentLinkIntents())[0]).toMatchObject({ status: 'completed' });
   });
@@ -586,7 +562,7 @@ describe('Payment Link Client API coverage', () => {
     expect(panelSource).not.toContain('localStorage');
     expect(panelSource).not.toContain('sessionStorage');
     expect(routeSource).toContain(".get('/api/payment-links'");
-    expect(routeSource).not.toContain(".get('/api/v1/client/payment-links'");
+    expect(routeSource).not.toContain(".get('/api/v2/client/payment-links'");
     expect(routeSource).not.toContain('/api/orders');
     expect(routeSource).not.toContain('/api/session/payer');
     expect(routeSource).toContain('/recover-public-url');

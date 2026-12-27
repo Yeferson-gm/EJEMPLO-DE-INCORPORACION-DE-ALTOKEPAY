@@ -43,6 +43,7 @@ export type PaymentEvent = {
 export type Order = {
   readonly id: string;
   readonly externalId: string;
+  readonly retryReference?: string;
   readonly orderTokenHash?: string | undefined;
   readonly product: Product;
   readonly paymentMode: 'checkout';

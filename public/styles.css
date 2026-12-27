@@ -1,5 +1,5 @@
 /* Hallmark · pre-emit critique: P5 H5 E4 S5 R5 V4 · macrostructure: Workbench · genre: modern-minimal · tone: technical-austere · anchor hue: green · design-system: design.md */
-@import url("/tokens.css");
+@import url('/tokens.css');
 
 *,
 *::before,
@@ -130,7 +130,7 @@ code,
 }
 
 .store-nav a:hover,
-.store-nav a[aria-current="page"] {
+.store-nav a[aria-current='page'] {
   border-color: var(--color-rule);
   background: var(--color-paper-3);
   color: var(--color-ink-strong);
@@ -1392,7 +1392,7 @@ textarea:hover {
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-  content: "";
+  content: '';
 }
 
 .link-status.awaiting {

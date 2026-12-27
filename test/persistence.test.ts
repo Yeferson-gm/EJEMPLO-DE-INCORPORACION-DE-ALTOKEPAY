@@ -11,7 +11,7 @@ describe('JSON persistence', () => {
     await rm(testPath, { force: true });
     expect(await readJsonFile(testPath, { value: 1 })).toEqual({ value: 1 });
     await writeFile(testPath, '{corrupt', 'utf8');
-    expect(readJsonFile(testPath, {})).rejects.toBeInstanceOf(SyntaxError);
+    await expect(readJsonFile(testPath, {})).rejects.toBeInstanceOf(SyntaxError);
   });
 
   test('writes private files atomically with mode 0600', async () => {

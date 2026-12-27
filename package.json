@@ -19,11 +19,11 @@
     "start": "bun run index.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.browser.json",
-    "check": "biome check .",
-    "lint": "biome lint .",
-    "format": "biome format .",
-    "lint:fix": "biome lint --write .",
-    "format:fix": "biome format --write .",
+    "check": "bun lint --no-script && bun fmt --check",
+    "lint": "bun lint --no-script",
+    "format": "bun fmt --check",
+    "lint:fix": "bun lint --no-script --fix",
+    "format:fix": "bun fmt",
     "int:check": "bun run typecheck && bun run check",
     "security:audit": "bun audit --production --audit-level=high"
   },
@@ -34,11 +34,10 @@
     "valibot": "1.4.2"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.11",
     "@types/bun": "1.4.0",
     "typescript": "7.0.2"
   },
   "engines": {
-    "bun": "1.4.0"
+    "bun": "1.5.0"
   }
 }

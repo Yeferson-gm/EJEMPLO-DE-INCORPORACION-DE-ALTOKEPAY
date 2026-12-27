@@ -6,14 +6,7 @@ import { exampleRepository } from '#data/exampleRepository';
 import { products } from '#domain/catalog';
 import type { DemoPayer } from '#domain/payer';
 import type { CheckoutMethod } from '#domain/types';
-import {
-  cancelCheckout,
-  createCheckout,
-  findCheckoutByExternalId,
-  findCheckoutById,
-  findCheckoutStatusById,
-  retryCheckout,
-} from '#services/checkoutService';
+import { cancelCheckout, createCheckout, findCheckoutByExternalId, retryCheckout } from '#services/checkoutService';
 import {
   cancelCheckoutOrder,
   findAuthorizedOrder,
@@ -82,7 +75,7 @@ afterEach(() => {
 });
 
 describe('Checkout Client API coverage', () => {
-  test('implements exactly the six point Checkout operations', async () => {
+  test('implements exactly the four point Checkout operations', async () => {
     responder = request => {
       const pathname = new URL(request.url).pathname;
       const checkout = {
@@ -95,17 +88,13 @@ describe('Checkout Client API coverage', () => {
     };
     await createCheckout({ externalId: crypto.randomUUID() });
     await findCheckoutByExternalId('external-id');
-    await findCheckoutById('checkout-1');
-    await findCheckoutStatusById('checkout-1');
-    await cancelCheckout('checkout-1');
-    await retryCheckout('checkout-1', { externalId: crypto.randomUUID() });
+    await cancelCheckout('external-id');
+    await retryCheckout('external-id', { externalId: crypto.randomUUID() });
     expect(requests.map(request => `${request.init.method ?? 'GET'} ${new URL(request.url).pathname}`)).toEqual([
-      'POST /api/v1/client/checkouts',
-      'GET /api/v1/client/checkouts/external/external-id',
-      'GET /api/v1/client/checkouts/checkout-1',
-      'GET /api/v1/client/checkouts/checkout-1/status',
-      'POST /api/v1/client/checkouts/checkout-1/cancel',
-      'POST /api/v1/client/checkouts/checkout-1/retry',
+      'POST /api/v2/client/checkouts',
+      'GET /api/v2/client/checkouts/external-id',
+      'POST /api/v2/client/checkouts/external-id/cancel',
+      'POST /api/v2/client/checkouts/external-id/retry',
     ]);
   });
 
@@ -118,12 +107,8 @@ describe('Checkout Client API coverage', () => {
     await expect(findCheckoutByExternalId('external-id')).rejects.toMatchObject({
       code: 'ALTOKEPAY_CHECKOUT_MISMATCH',
     });
-    await expect(findCheckoutById('checkout-1')).rejects.toMatchObject({ code: 'ALTOKEPAY_CHECKOUT_MISMATCH' });
-    await expect(findCheckoutStatusById('checkout-1')).rejects.toMatchObject({
-      code: 'ALTOKEPAY_CHECKOUT_MISMATCH',
-    });
-    await expect(cancelCheckout('checkout-1')).rejects.toMatchObject({ code: 'ALTOKEPAY_CHECKOUT_MISMATCH' });
-    await expect(retryCheckout('checkout-1', { externalId: crypto.randomUUID() })).rejects.toMatchObject({
+    await expect(cancelCheckout('external-id')).rejects.toMatchObject({ code: 'ALTOKEPAY_CHECKOUT_MISMATCH' });
+    await expect(retryCheckout('external-id', { externalId: crypto.randomUUID() })).rejects.toMatchObject({
       code: 'ALTOKEPAY_CHECKOUT_MISMATCH',
     });
     await expect(listCheckoutMethods('PEN')).rejects.toMatchObject({ code: 'ALTOKEPAY_PAYMENT_METHOD_MISMATCH' });
@@ -160,10 +145,12 @@ describe('Checkout Client API coverage', () => {
       currency: product.currency,
     });
     expect(bodyOf(requests[1] ?? { url: '', init: {} })).not.toHaveProperty('payerName');
-    expect(findAuthorizedOrder(stored?.id ?? '', 'wrong-token')).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
+    await expect(findAuthorizedOrder(stored?.id ?? '', 'wrong-token')).rejects.toMatchObject({
+      code: 'ORDER_NOT_FOUND',
+    });
   });
 
-  test('refreshes an authorized order through all three Checkout read operations', async () => {
+  test('refreshes an authorized order through one Checkout read', async () => {
     const product = products[0];
     if (!product) throw new Error('Missing test product');
     responder = request => {
@@ -193,17 +180,10 @@ describe('Checkout Client API coverage', () => {
 
     expect(refreshed.checkoutId).toBe('checkout-1');
     expect(requests.map(request => new URL(request.url).pathname).sort()).toEqual(
-      [
-        `/api/v1/client/checkouts/external/${orderId}`,
-        '/api/v1/client/checkouts/checkout-1',
-        '/api/v1/client/checkouts/checkout-1/status',
-      ].sort(),
+      [`/api/v2/client/checkouts/${orderId}`].sort(),
     );
 
-    responder = request =>
-      new URL(request.url).pathname.endsWith('/status')
-        ? success({ ...checkout, status: 'expired' })
-        : success(checkout);
+    responder = () => success({ ...checkout, status: 'expired' });
     const expired = await refreshAuthorizedCheckoutOrder(orderId, orderToken);
     expect(expired.paymentStatus).toBe('expired');
   });
@@ -249,7 +229,19 @@ describe('Checkout Client API coverage', () => {
     if (!orderId || !orderToken) throw new Error('Missing order authorization');
     const canceled = await cancelCheckoutOrder(orderId, orderToken);
     expect(canceled.body.order?.paymentStatus).toBe('canceled');
+    const completeRetry = responder;
+    responder = () => {
+      throw new Error('lost response');
+    };
+    await expect(retryCheckoutOrder(orderId, orderToken)).rejects.toThrow();
+    responder = completeRetry;
     const retried = await retryCheckoutOrder(orderId, orderToken);
+    const retries = requests.filter(request => request.url.endsWith('/retry'));
+    expect(retries).toHaveLength(2);
+    expect(retries.map(request => new URL(request.url).pathname)).toEqual(
+      Array(2).fill('/api/v2/client/checkouts/' + orderId + '/retry'),
+    );
+    expect(retries.map(bodyOf)).toEqual(Array(2).fill({ externalId: retried.body.order?.id }));
     expect(retried.body.order?.id).not.toBe(orderId);
     expect(retried.body.orderToken).not.toBe(started.body.orderToken);
   });
@@ -257,7 +249,7 @@ describe('Checkout Client API coverage', () => {
   test('contains no icon or generic Client API proxies', async () => {
     const routeSource = await readFile(new URL('../src/routes/checkoutRoutes.ts', import.meta.url), 'utf8');
     expect(routeSource).not.toContain('payment-method-icons');
-    expect(routeSource).not.toContain('/api/v1/client/');
+    expect(routeSource).not.toContain('/api/v2/client/');
     expect(routeSource).not.toContain('/api/payment-links');
   });
 });

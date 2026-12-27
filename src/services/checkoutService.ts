@@ -60,39 +60,27 @@ const parseCheckoutResponse = <TSchema extends v.BaseSchema<unknown, unknown, v.
 export const createCheckout = async (input: unknown): Promise<CheckoutView> =>
   parseCheckoutResponse(
     checkoutViewSchema,
-    await requestAltokePay<unknown>('/api/v1/client/checkouts', { method: 'POST', body: JSON.stringify(input) }),
+    await requestAltokePay<unknown>('/api/v2/client/checkouts', { method: 'POST', body: JSON.stringify(input) }),
   );
 
 export const findCheckoutByExternalId = async (externalId: string): Promise<CheckoutView> =>
   parseCheckoutResponse(
     checkoutViewSchema,
-    await requestAltokePay<unknown>(`/api/v1/client/checkouts/external/${encodeURIComponent(externalId)}`),
+    await requestAltokePay<unknown>(`/api/v2/client/checkouts/${encodeURIComponent(externalId)}`),
   );
 
-export const findCheckoutById = async (checkoutId: string): Promise<CheckoutView> =>
-  parseCheckoutResponse(
-    checkoutViewSchema,
-    await requestAltokePay<unknown>(`/api/v1/client/checkouts/${encodeURIComponent(checkoutId)}`),
-  );
-
-export const findCheckoutStatusById = async (checkoutId: string): Promise<CheckoutView> =>
-  parseCheckoutResponse(
-    checkoutViewSchema,
-    await requestAltokePay<unknown>(`/api/v1/client/checkouts/${encodeURIComponent(checkoutId)}/status`),
-  );
-
-export const cancelCheckout = async (checkoutId: string): Promise<CheckoutCancelView> =>
+export const cancelCheckout = async (externalId: string): Promise<CheckoutCancelView> =>
   parseCheckoutResponse(
     cancelViewSchema,
-    await requestAltokePay<unknown>(`/api/v1/client/checkouts/${encodeURIComponent(checkoutId)}/cancel`, {
+    await requestAltokePay<unknown>(`/api/v2/client/checkouts/${encodeURIComponent(externalId)}/cancel`, {
       method: 'POST',
     }),
   );
 
-export const retryCheckout = async (checkoutId: string, input: unknown): Promise<CheckoutRetryView> =>
+export const retryCheckout = async (externalId: string, input: { externalId: string }): Promise<CheckoutRetryView> =>
   parseCheckoutResponse(
     retryViewSchema,
-    await requestAltokePay<unknown>(`/api/v1/client/checkouts/${encodeURIComponent(checkoutId)}/retry`, {
+    await requestAltokePay<unknown>(`/api/v2/client/checkouts/${encodeURIComponent(externalId)}/retry`, {
       method: 'POST',
       body: JSON.stringify(input),
     }),
@@ -101,7 +89,7 @@ export const retryCheckout = async (checkoutId: string, input: unknown): Promise
 export const findCheckoutMethods = async (): Promise<CheckoutMethod[]> => {
   const parsed = v.safeParse(
     v.array(checkoutMethodSchema),
-    await requestAltokePay<unknown>('/api/v1/client/payment-methods/checkout'),
+    await requestAltokePay<unknown>('/api/v2/client/payment-methods/checkout'),
   );
   if (!parsed.success) {
     throw new HttpError(502, 'ALTOKEPAY_PAYMENT_METHOD_MISMATCH', 'AltokePay devolvió métodos de pago inconsistentes.');
